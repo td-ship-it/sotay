@@ -274,5 +274,101 @@ document.getElementById("year").textContent = "© " + new Date().getFullYear() +
 document.getElementById("f-apps").innerHTML = LINKS.filter(l => l.url).map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a></li>`).join("");
 render("");
 </script>
+<!-- Hiệu ứng tuyết rơi: tự bật từ 15/12 đến hết 10/01 mỗi năm -->
+<style>
+#snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; }
+#snow-toggle {
+  position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 51;
+  font: 500 .8rem/1 var(--font-body); color: var(--brand); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,.08); display: inline-flex; align-items: center; gap: 6px;
+}
+#snow-toggle:hover { border-color: var(--brand); }
+#snow-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#snow-toggle svg { width: 14px; height: 14px; }
+</style>
+<script>
+(function () {
+  // Mùa tuyết: 15/12 -> 10/01 (tính theo ngày trên máy người xem). Thêm ?snow=1 vào link để xem thử ngoài mùa.
+  var now = new Date(), m = now.getMonth() + 1, d = now.getDate();
+  var inSeason = (m === 12 && d >= 15) || (m === 1 && d <= 10);
+  if (/[?&]snow=1\b/.test(location.search)) inSeason = true;
+  if (!inSeason) return;
+
+  var KEY = "snow-off-" + (m === 12 ? now.getFullYear() : now.getFullYear() - 1);
+  var off = false;
+  try { off = localStorage.getItem(KEY) === "1"; } catch (e) {}
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  var btn = document.createElement("button");
+  btn.id = "snow-toggle"; btn.type = "button";
+  var ico = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M4.9 7l14.2 10M4.9 17L19.1 7M9 4l3 2 3-2M9 20l3-2 3 2"/></svg>';
+  document.body.appendChild(btn);
+
+  var cv = null, ctx, flakes = [], raf = 0, W = 0, H = 0, dpr = 1;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var n = Math.round(Math.min(110, Math.max(35, W * H / 14000)));
+    while (flakes.length < n) flakes.push(make(true));
+    flakes.length = n;
+  }
+  function make(anywhere) {
+    var r = Math.random() * 2.4 + 1;
+    return { x: Math.random() * W, y: anywhere ? Math.random() * H : -10,
+      r: r, vy: r * .35 + Math.random() * .4, sway: Math.random() * 6.28,
+      sw: Math.random() * .01 + .004, a: Math.random() * .35 + .6 };
+  }
+  function tick() {
+    ctx.clearRect(0, 0, W, H);
+    for (var i = 0; i < flakes.length; i++) {
+      var f = flakes[i];
+      f.sway += f.sw; f.y += f.vy; f.x += Math.sin(f.sway) * .5;
+      if (f.y > H + 10) { flakes[i] = make(false); continue; }
+      if (f.x < -10) f.x = W + 10; else if (f.x > W + 10) f.x = -10;
+      // viền xanh nhạt để bông tuyết vẫn thấy được trên nền sáng
+      ctx.globalAlpha = f.a * .55; ctx.fillStyle = "#9fbfd4";
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r + .9, 0, 6.283); ctx.fill();
+      ctx.globalAlpha = f.a; ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    raf = requestAnimationFrame(tick);
+  }
+  function start() {
+    if (!cv) {
+      cv = document.createElement("canvas"); cv.id = "snow"; cv.setAttribute("aria-hidden", "true");
+      document.body.appendChild(cv); ctx = cv.getContext("2d");
+      addEventListener("resize", resize);
+    }
+    cv.hidden = false; resize();
+    if (!raf) raf = requestAnimationFrame(tick);
+  }
+  function stop() {
+    cancelAnimationFrame(raf); raf = 0;
+    if (cv) { ctx.clearRect(0, 0, W, H); cv.hidden = true; }
+  }
+  function label() { btn.innerHTML = ico + (off ? "Bật tuyết" : "Tắt tuyết"); btn.setAttribute("aria-pressed", String(!off)); }
+
+  btn.addEventListener("click", function () {
+    off = !off;
+    try { off ? localStorage.setItem(KEY, "1") : localStorage.removeItem(KEY); } catch (e) {}
+    off ? stop() : start(); label();
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+    else if (!off && cv && !cv.hidden && !raf) raf = requestAnimationFrame(tick);
+  });
+
+  if (reduce && off === false) {
+    try { if (localStorage.getItem(KEY) === null) off = true; } catch (e) { off = true; }
+  }
+  label();
+  if (!off) start();
+})();
+</script>
 </body>
 </html>
